@@ -1,26 +1,17 @@
-use anyhow::{Result, anyhow};
-use serde::{Deserialize, Serialize};
+use anyhow::{Context, Result, anyhow, ensure};
+use serde::Deserialize;
+use serde_json::Value;
+use url::Url;
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Location {
-    pub city: String,
-    pub country: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 pub struct Target {
-    pub name: String,
-    pub url: String,
-    pub location: Location,
-
-    #[serde(skip)]
+    pub url: Url,
     response: Option<reqwest::Response>,
 }
 
 impl Target {
     async fn init(&mut self) -> Result<()> {
         if let None = self.response {
-            self.response = Some(reqwest::get(&self.url).await?);
+            self.response = Some(reqwest::get(self.url.clone()).await?);
         }
 
         Ok(())
@@ -39,18 +30,32 @@ impl Target {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Client {
-    pub ip: String,
-    pub asn: String,
-    pub isp: String,
-    pub location: Location,
+#[derive(Deserialize)]
+struct ApiResponse {
+    targets: Vec<Value>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct ApiResponse {
-    pub client: Client,
-    pub targets: Vec<Target>,
+impl ApiResponse {
+    fn parse_targets(body: &[u8]) -> Result<Vec<Target>> {
+        let response: Self =
+            serde_json::from_slice(body).context("Invalid Fast.com host response")?;
+        let targets = response
+            .targets
+            .into_iter()
+            .filter_map(|target| {
+                let url = Url::parse(target.get("url")?.as_str()?).ok()?;
+                (matches!(url.scheme(), "http" | "https") && url.has_host()).then_some(Target {
+                    url,
+                    response: None,
+                })
+            })
+            .collect::<Vec<_>>();
+        ensure!(
+            !targets.is_empty(),
+            "Fast.com returned no usable download URLs"
+        );
+        Ok(targets)
+    }
 }
 
 pub struct Api {
@@ -64,14 +69,14 @@ impl Api {
         }
     }
 
-    pub async fn get_hosts(&self) -> Result<ApiResponse> {
+    pub async fn get_hosts(&self) -> Result<Vec<Target>> {
         let url = "https://api.fast.com/netflix/speedtest/v2";
         let params = [
             ("https", "false"),
             ("token", "YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm"),
         ];
         let response = self.client.get(url).query(&params).send().await?;
-        let response = response.text().await?;
-        Ok(serde_json::from_str::<ApiResponse>(&response)?)
+        let body = response.error_for_status()?.bytes().await?;
+        ApiResponse::parse_targets(&body)
     }
 }

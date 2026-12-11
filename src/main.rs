@@ -13,11 +13,10 @@ async fn main() -> Result<()> {
     print!("Finding hosts... ");
     std::io::stdout().flush().unwrap();
 
-    let mut response = client.get_hosts().await?;
-    println!("{} hosts found.", response.targets.len());
+    let mut targets = client.get_hosts().await?;
+    println!("{} hosts found.", targets.len());
 
-    let mut urls = response
-        .targets
+    let mut urls = targets
         .iter_mut()
         .map(|x| Arc::new(Mutex::new(speed_test::DownloadType::Url(x))))
         .collect::<Vec<_>>();

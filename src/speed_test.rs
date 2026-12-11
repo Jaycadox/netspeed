@@ -4,7 +4,6 @@ use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::Mutex;
-use url::Url;
 
 pub enum DownloadType<'a> {
     Url(&'a mut api::Target),
@@ -110,16 +109,8 @@ impl SpeedTest {
 
         pb.set_length(content_length);
 
-        let host_name = Url::parse(&target.url)
-            .expect("Invalid URL")
-            .host_str()
-            .expect("Failed to get URL hostname")
-            .to_string();
-
-        pb.set_style(
-            ProgressStyle::with_template(&format!("{{spinner:.green}} [{{bar}}] {}", host_name))
-                .unwrap(),
-        );
+        pb.set_message(target.url.host_str().unwrap_or_default().to_owned());
+        pb.set_style(ProgressStyle::with_template("{spinner:.green} [{bar}] {msg}").unwrap());
 
         while let Ok(Some(chunk)) = target
             .response()
